@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/mail"
 	"strings"
 	"time"
@@ -153,29 +154,43 @@ func (s *authService) Refresh(c *fiber.Ctx) error {
 	hash := helper.SHA256Hex(strings.TrimSpace(req.RefreshToken))
 
 	stored, err := s.tokenRepo.FindByHash(ctx, hash)
-	if err != nil || stored == nil {
+	if err != nil {
+		return helper.Internal(err)
+	}
+	if stored == nil {
 		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
 	}
 
 	if stored.RevokedAt != nil {
-		_ = s.tokenRepo.RevokeAllByUser(ctx, stored.UserID)
-		return helper.Error(c, fiber.StatusUnauthorized, "Token sudah dicabut — semua sesi dihentikan")
+		if err := s.tokenRepo.RevokeAllByUser(ctx, stored.UserID); err != nil {
+			return helper.Internal(err)
+		}
+		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
 	}
 
 	if stored.ExpiresAt.Before(time.Now()) {
-		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token kedaluwarsa")
+		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
 	}
 
-	_ = s.tokenRepo.RevokeByHash(ctx, hash)
-
 	user, err := s.userRepo.FindByID(ctx, stored.UserID)
-	if err != nil || user == nil {
+	if err != nil {
+		return helper.Internal(err)
+	}
+	if user == nil {
 		return helper.Error(c, fiber.StatusUnauthorized, "Pengguna tidak ditemukan")
 	}
 
-	pair, err := s.issueTokenPair(ctx, user)
+	pair, refreshToken, err := s.buildTokenPair(user)
 	if err != nil {
 		return helper.Error(c, fiber.StatusInternalServerError, "Gagal membuat token baru")
+	}
+	if err := s.tokenRepo.Rotate(ctx, hash, refreshToken); err != nil {
+		if errors.Is(err, repository.ErrRefreshTokenReused) ||
+			errors.Is(err, repository.ErrRefreshTokenExpired) ||
+			errors.Is(err, repository.ErrRefreshTokenNotFound) {
+			return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
+		}
+		return helper.Internal(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Token berhasil diperbarui", pair)
@@ -221,14 +236,25 @@ func (s *authService) Me(c *fiber.Ctx) error {
 }
 
 func (s *authService) issueTokenPair(ctx context.Context, user *model.User) (*model.TokenPair, error) {
-	access, err := s.jwtManager.GenerateAccess(*user)
+	pair, refreshToken, err := s.buildTokenPair(user)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.tokenRepo.Create(ctx, refreshToken); err != nil {
+		return nil, err
+	}
+	return pair, nil
+}
+
+func (s *authService) buildTokenPair(user *model.User) (*model.TokenPair, *model.RefreshToken, error) {
+	access, err := s.jwtManager.GenerateAccess(*user)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	raw, err := helper.RandomToken(32)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	rt := &model.RefreshToken{
@@ -236,14 +262,10 @@ func (s *authService) issueTokenPair(ctx context.Context, user *model.User) (*mo
 		TokenHash: helper.SHA256Hex(raw),
 		ExpiresAt: time.Now().Add(s.refreshTTL),
 	}
-	if err := s.tokenRepo.Create(ctx, rt); err != nil {
-		return nil, err
-	}
-
 	return &model.TokenPair{
 		AccessToken:  access,
 		RefreshToken: raw,
 		TokenType:    "Bearer",
 		ExpiresIn:    int(s.jwtManager.AccessTTL().Seconds()),
-	}, nil
+	}, rt, nil
 }
