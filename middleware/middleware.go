@@ -31,9 +31,9 @@ func Register(app *fiber.App, logger Logger, allowedOrigins string) {
 	}
 }
 
-func corsPolicy(allowedOrigins string) func(*fiber.Ctx) error {
+func corsPolicy(allowedOrigins string) fiber.Handler {
 	if strings.TrimSpace(allowedOrigins) == "" {
-		allowedOrigins = "*"
+		allowedOrigins = "http://localhost:5173"
 	}
 	return cors.New(cors.Config{
 		AllowOrigins: allowedOrigins,
@@ -90,4 +90,3 @@ func RequireJSON(c *fiber.Ctx) error {
 	}
 	return c.Next()
 }
-
