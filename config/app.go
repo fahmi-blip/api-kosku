@@ -22,7 +22,7 @@ func NewApp(logger *Logger, deps route.Dependencies) *fiber.App {
 
 	app := fiber.New(cfg)
 
-	middleware.Register(app, logger, GetEnv("ALLOWED_ORIGINS", ""))
+	middleware.Register(app, logger, GetEnv("ALLOWED_ORIGINS", ""), GetEnv("APP_ENV", "development"))
 	route.Register(app, deps)
 
 	app.Use(func(c *fiber.Ctx) error {
