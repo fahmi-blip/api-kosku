@@ -21,19 +21,43 @@ type Logger interface {
 	Error(msg string, args ...any)
 }
 
-func Register(app *fiber.App, logger Logger, allowedOrigins string) {
+func Register(app *fiber.App, logger Logger, allowedOrigins, appEnv string) {
 	app.Use(requestid.New())
 	app.Use(recover.New())
 	app.Use(helmet.New())
-	app.Use(corsPolicy(allowedOrigins))
+	app.Use(corsPolicy(allowedOrigins, appEnv, logger))
 	if logger != nil {
 		app.Use(RequestLogger(logger))
 	}
 }
 
-func corsPolicy(allowedOrigins string) fiber.Handler {
+func corsPolicy(allowedOrigins, appEnv string, logger Logger) func(*fiber.Ctx) error {
 	if strings.TrimSpace(allowedOrigins) == "" {
-		allowedOrigins = "http://localhost:5173"
+		if strings.EqualFold(strings.TrimSpace(appEnv), "production") {
+			if logger != nil {
+				logger.Warn("ALLOWED_ORIGINS kosong pada production; CORS dinonaktifkan")
+			}
+			return cors.New(cors.Config{
+				AllowOriginsFunc: func(string) bool { return false },
+				AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+				AllowHeaders:     "Origin,Content-Type,Accept,Authorization",
+			})
+		}
+		allowedOrigins = "*"
+	}
+	if strings.EqualFold(strings.TrimSpace(appEnv), "production") {
+		for _, origin := range strings.Split(allowedOrigins, ",") {
+			if strings.TrimSpace(origin) == "*" {
+				if logger != nil {
+					logger.Warn("ALLOWED_ORIGINS wildcard ditolak pada production; CORS dinonaktifkan")
+				}
+				return cors.New(cors.Config{
+					AllowOriginsFunc: func(string) bool { return false },
+					AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+					AllowHeaders:     "Origin,Content-Type,Accept,Authorization",
+				})
+			}
+		}
 	}
 	return cors.New(cors.Config{
 		AllowOrigins: allowedOrigins,
