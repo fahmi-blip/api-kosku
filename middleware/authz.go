@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"log"
+
 	"kosku-api/helper"
 
 	"github.com/gofiber/fiber/v2"
@@ -13,7 +15,8 @@ func RequirePermission(perms *helper.PermissionSet, permission string) func(*fib
 			return helper.Unauthorized("belum terautentikasi")
 		}
 		if !perms.Can(user.Role, permission) {
-			return helper.Forbidden("role " + user.Role + " tidak memiliki hak akses " + permission)
+			log.Printf("authorization_denied role=%s permission=%s path=%s", user.Role, permission, c.Path())
+			return helper.Forbidden("Anda tidak memiliki hak akses untuk endpoint ini")
 		}
 		return c.Next()
 	}
