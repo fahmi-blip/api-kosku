@@ -8,14 +8,14 @@ const (
 )
 
 type User struct {
-	ID           uint      `gorm:"primaryKey" json:"id"`
-	Name         string    `gorm:"type:varchar(100);not null" json:"name"`
-	Email        string    `gorm:"type:varchar(100);unique;not null" json:"email"`
-	PasswordHash string    `gorm:"type:varchar(255);not null" json:"-"`
-	Phone        string    `gorm:"type:varchar(20)" json:"phone"`
-	Role         string    `gorm:"type:varchar(20);not null;default:'penghuni'" json:"role"`
+	ID           uint      `json:"id"`
+	Name         string    `json:"name"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"-"`
+	Phone        string    `json:"phone"`
+	Role         string    `json:"role"`
 	CreatedAt    time.Time `json:"created_at"`
-	Rentals      []Rental  `gorm:"foreignKey:UserID" json:"rentals,omitempty"`
+	Rentals      []Rental  `json:"rentals,omitempty"`
 }
 
 type RegisterRequest struct {
@@ -42,12 +42,12 @@ type TokenPair struct {
 }
 
 type RefreshToken struct {
-	ID        uint       `gorm:"primaryKey" json:"id"`
-	UserID    uint       `gorm:"not null;index" json:"user_id"`
-	TokenHash string     `gorm:"type:varchar(64);uniqueIndex:uni_refresh_tokens_token_hash;not null" json:"-"`
-	ExpiresAt time.Time  `gorm:"not null" json:"expires_at"`
+	ID        uint       `json:"id"`
+	UserID    uint       `json:"user_id"`
+	TokenHash string     `json:"-"`
+	ExpiresAt time.Time  `json:"expires_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	CreatedAt time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 type UserResponse struct {
