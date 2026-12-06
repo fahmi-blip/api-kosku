@@ -6,9 +6,21 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"kosku-api/app/model"
+)
+
+var (
+	ErrRoomNotFound           = errors.New("kamar tidak ditemukan")
+	ErrRoomUnavailable        = errors.New("kamar tidak tersedia")
+	ErrRentalNotFound         = errors.New("pengajuan sewa tidak ditemukan")
+	ErrPendingRentalLimit     = errors.New("batas pengajuan pending tercapai")
+	ErrDuplicatePendingRental = errors.New("pengajuan pending sudah ada")
+	ErrApprovedRentalExists   = errors.New("kamar sudah memiliki sewa approved")
+	ErrRentalNoLongerPending  = errors.New("pengajuan tidak lagi berstatus pending")
+	ErrRentalNotCancellable   = errors.New("sewa tidak berstatus pending")
 )
 
 type RentalRepository interface {
@@ -22,7 +34,7 @@ type RentalRepository interface {
 	ExistsPendingByUserAndRoom(ctx context.Context, userID, roomID uint) (bool, error)
 	ApproveTx(ctx context.Context, rentalID, roomID, actorID uint) error
 	RejectTx(ctx context.Context, rentalID, actorID uint) error
-	CancelTx(ctx context.Context, rentalID, roomID, actorID uint) error
+	CancelTx(ctx context.Context, rentalID, actorID uint) error
 }
 
 type rentalPostgresRepository struct {
@@ -121,6 +133,38 @@ func (r *rentalPostgresRepository) CreateWithLog(ctx context.Context, rental *mo
 	}
 	defer tx.Rollback(ctx)
 
+	var userID uint
+	err = tx.QueryRow(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", rental.UserID).Scan(&userID)
+	if err != nil {
+		return fmt.Errorf("mengunci pengguna pengaju: %w", err)
+	}
+
+	var pendingCount int
+	err = tx.QueryRow(
+		ctx,
+		"SELECT COUNT(*) FROM rentals WHERE user_id = $1 AND status = $2",
+		rental.UserID,
+		model.StatusPending,
+	).Scan(&pendingCount)
+	if err != nil {
+		return fmt.Errorf("menghitung pengajuan pending: %w", err)
+	}
+	if pendingCount >= model.MaxPendingRentalsPerUser {
+		return ErrPendingRentalLimit
+	}
+
+	var roomStatus string
+	err = tx.QueryRow(ctx, "SELECT status FROM rooms WHERE id = $1 FOR UPDATE", rental.RoomID).Scan(&roomStatus)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRoomNotFound
+		}
+		return fmt.Errorf("mengunci kamar: %w", err)
+	}
+	if roomStatus != model.RoomAvailable {
+		return ErrRoomUnavailable
+	}
+
 	err = tx.QueryRow(
 		ctx,
 		`INSERT INTO rentals (user_id, room_id, start_date, duration_months, status)
@@ -133,6 +177,9 @@ func (r *rentalPostgresRepository) CreateWithLog(ctx context.Context, rental *mo
 		rental.Status,
 	).Scan(&rental.ID, &rental.CreatedAt)
 	if err != nil {
+		if isUniqueConstraint(err, "idx_rentals_pending_user_room") {
+			return ErrDuplicatePendingRental
+		}
 		return fmt.Errorf("menyimpan sewa: %w", err)
 	}
 
@@ -153,6 +200,11 @@ func (r *rentalPostgresRepository) CreateWithLog(ctx context.Context, rental *mo
 	}
 
 	return tx.Commit(ctx)
+}
+
+func isUniqueConstraint(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
 }
 
 func (r *rentalPostgresRepository) FindByID(ctx context.Context, id uint) (*model.Rental, error) {
@@ -257,10 +309,13 @@ func (r *rentalPostgresRepository) ApproveTx(ctx context.Context, rentalID, room
 		model.StatusPending,
 	)
 	if err != nil {
+		if isUniqueConstraint(err, "idx_rentals_approved_room") {
+			return ErrApprovedRentalExists
+		}
 		return fmt.Errorf("memperbarui status sewa: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return errors.New("pengajuan sewa tidak valid atau tidak berstatus pending")
+		return ErrRentalNoLongerPending
 	}
 
 	roomTag, err := tx.Exec(
@@ -274,7 +329,7 @@ func (r *rentalPostgresRepository) ApproveTx(ctx context.Context, rentalID, room
 		return fmt.Errorf("memperbarui status kamar: %w", err)
 	}
 	if roomTag.RowsAffected() != 1 {
-		return errors.New("kamar tidak tersedia")
+		return ErrRoomUnavailable
 	}
 
 	_, err = tx.Exec(
@@ -312,7 +367,7 @@ func (r *rentalPostgresRepository) RejectTx(ctx context.Context, rentalID, actor
 		return fmt.Errorf("memperbarui status sewa: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return errors.New("pengajuan sewa tidak valid atau tidak berstatus pending")
+		return ErrRentalNoLongerPending
 	}
 
 	_, err = tx.Exec(
@@ -332,7 +387,7 @@ func (r *rentalPostgresRepository) RejectTx(ctx context.Context, rentalID, actor
 	return tx.Commit(ctx)
 }
 
-func (r *rentalPostgresRepository) CancelTx(ctx context.Context, rentalID, roomID, actorID uint) error {
+func (r *rentalPostgresRepository) CancelTx(ctx context.Context, rentalID, actorID uint) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("memulai transaksi: %w", err)
@@ -342,31 +397,34 @@ func (r *rentalPostgresRepository) CancelTx(ctx context.Context, rentalID, roomI
 	var currentStatus string
 	err = tx.QueryRow(
 		ctx,
-		"SELECT status FROM rentals WHERE id = $1 AND room_id = $2 FOR UPDATE",
+		"SELECT status FROM rentals WHERE id = $1 AND user_id = $2 FOR UPDATE",
 		rentalID,
-		roomID,
+		actorID,
 	).Scan(&currentStatus)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("data sewa tidak ditemukan")
+			return ErrRentalNotFound
 		}
 		return fmt.Errorf("mengambil status sewa: %w", err)
 	}
 
-	if currentStatus != model.StatusPending && currentStatus != model.StatusApproved {
-		return errors.New("sewa tidak dalam status yang dapat dibatalkan")
+	if currentStatus != model.StatusPending {
+		return ErrRentalNotCancellable
 	}
 
-	tag, err := tx.Exec(ctx, "UPDATE rentals SET status = $1 WHERE id = $2", model.StatusCancelled, rentalID)
-	if err != nil || tag.RowsAffected() != 1 {
+	tag, err := tx.Exec(
+		ctx,
+		"UPDATE rentals SET status = $1 WHERE id = $2 AND user_id = $3 AND status = $4",
+		model.StatusCancelled,
+		rentalID,
+		actorID,
+		model.StatusPending,
+	)
+	if err != nil {
 		return fmt.Errorf("memperbarui status sewa: %w", err)
 	}
-
-	if currentStatus == model.StatusApproved {
-		roomTag, err := tx.Exec(ctx, "UPDATE rooms SET status = $1 WHERE id = $2 AND status = $3", model.RoomAvailable, roomID, model.RoomOccupied)
-		if err != nil || roomTag.RowsAffected() != 1 {
-			return fmt.Errorf("mengembalikan status kamar: %w", err)
-		}
+	if tag.RowsAffected() != 1 {
+		return ErrRentalNotCancellable
 	}
 
 	_, err = tx.Exec(
