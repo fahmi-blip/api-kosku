@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strconv"
 	"time"
 
@@ -83,6 +84,9 @@ func (s *rentalService) Apply(c *fiber.Ctx) error {
 	if req.DurationMonths < 1 {
 		return helper.Error(c, fiber.StatusBadRequest, "Durasi sewa minimal 1 bulan")
 	}
+	if req.DurationMonths > model.MaxRentalDurationMonths {
+		return helper.Error(c, fiber.StatusBadRequest, "Durasi sewa maksimal 12 bulan")
+	}
 
 	location, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
@@ -93,9 +97,13 @@ func (s *rentalService) Apply(c *fiber.Ctx) error {
 		return helper.Error(c, fiber.StatusBadRequest, "Format tanggal mulai harus YYYY-MM-DD")
 	}
 
-	today := time.Now().In(location).Truncate(24 * time.Hour)
+	now := time.Now().In(location)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
 	if startDate.Before(today) {
 		return helper.Error(c, fiber.StatusBadRequest, "Tanggal mulai sewa tidak boleh di masa lalu")
+	}
+	if startDate.After(today.AddDate(1, 0, 0)) {
+		return helper.Error(c, fiber.StatusBadRequest, "Tanggal mulai sewa maksimal 12 bulan dari hari ini")
 	}
 
 	room, err := s.roomRepo.FindByID(ctx, req.RoomID)
@@ -129,7 +137,18 @@ func (s *rentalService) Apply(c *fiber.Ctx) error {
 		ToStatus:   model.StatusPending,
 		Note:       "Pengajuan sewa dibuat",
 	}); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal mengajukan sewa kamar")
+		switch {
+		case errors.Is(err, repository.ErrDuplicatePendingRental):
+			return helper.Error(c, fiber.StatusConflict, "Anda sudah memiliki pengajuan sewa yang berstatus pending untuk kamar ini")
+		case errors.Is(err, repository.ErrPendingRentalLimit):
+			return helper.Error(c, fiber.StatusConflict, "Batas maksimal 3 pengajuan sewa pending telah tercapai")
+		case errors.Is(err, repository.ErrRoomNotFound):
+			return helper.Error(c, fiber.StatusNotFound, "Kamar tidak ditemukan")
+		case errors.Is(err, repository.ErrRoomUnavailable):
+			return helper.Error(c, fiber.StatusConflict, "Kamar tidak tersedia untuk disewa")
+		default:
+			return helper.Error(c, fiber.StatusInternalServerError, "Gagal mengajukan sewa kamar")
+		}
 	}
 
 	resp := model.RentalResponse{
@@ -215,7 +234,7 @@ func (s *rentalService) GetLogs(c *fiber.Ctx) error {
 	}
 	userID := getUserID(c)
 	if getRole(c) == model.RolePenghuni && rental.UserID != userID {
-		return helper.Error(c, fiber.StatusForbidden, "Anda tidak dapat melihat log sewa pengguna lain")
+		return helper.Error(c, fiber.StatusNotFound, "Pengajuan sewa tidak ditemukan")
 	}
 
 	logs, err := s.rentalRepo.FindLogsByRentalID(ctx, uint(id))
@@ -277,6 +296,11 @@ func (s *rentalService) Approve(c *fiber.Ctx) error {
 	}
 
 	if err := s.rentalRepo.ApproveTx(ctx, rental.ID, rental.RoomID, getUserID(c)); err != nil {
+		if errors.Is(err, repository.ErrApprovedRentalExists) ||
+			errors.Is(err, repository.ErrRoomUnavailable) ||
+			errors.Is(err, repository.ErrRentalNoLongerPending) {
+			return helper.Error(c, fiber.StatusConflict, "Kamar sudah tidak tersedia untuk disetujui")
+		}
 		return helper.Error(c, fiber.StatusInternalServerError, "Gagal menyetujui sewa kamar")
 	}
 
@@ -326,12 +350,18 @@ func (s *rentalService) Cancel(c *fiber.Ctx) error {
 		return helper.Error(c, fiber.StatusNotFound, "Pengajuan sewa tidak ditemukan")
 	}
 	if rental.UserID != getUserID(c) {
-		return helper.Error(c, fiber.StatusForbidden, "Anda hanya dapat membatalkan sewa sendiri")
+		return helper.Error(c, fiber.StatusNotFound, "Pengajuan sewa tidak ditemukan")
 	}
-	if rental.Status != model.StatusPending && rental.Status != model.StatusApproved {
-		return helper.Error(c, fiber.StatusBadRequest, "Sewa hanya dapat dibatalkan saat pending atau approved")
+	if rental.Status != model.StatusPending {
+		return helper.Error(c, fiber.StatusBadRequest, "Pengajuan sewa hanya dapat dibatalkan saat masih pending")
 	}
-	if err := s.rentalRepo.CancelTx(ctx, rental.ID, rental.RoomID, getUserID(c)); err != nil {
+	if err := s.rentalRepo.CancelTx(ctx, rental.ID, getUserID(c)); err != nil {
+		if errors.Is(err, repository.ErrRentalNotCancellable) {
+			return helper.Error(c, fiber.StatusBadRequest, "Pengajuan sewa hanya dapat dibatalkan saat masih pending")
+		}
+		if errors.Is(err, repository.ErrRentalNotFound) {
+			return helper.Error(c, fiber.StatusNotFound, "Pengajuan sewa tidak ditemukan")
+		}
 		return helper.Error(c, fiber.StatusInternalServerError, "Gagal membatalkan sewa")
 	}
 	return helper.Success(c, fiber.StatusOK, "Sewa berhasil dibatalkan", nil)
