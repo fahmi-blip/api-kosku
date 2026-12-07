@@ -26,7 +26,7 @@ type roomPostgresRepository struct {
 	pool *pgxpool.Pool
 }
 
-const roomColumns = "id, code, name, price_per_month, facilities, status, created_at"
+const roomColumns = "id, code, name, price_per_month, COALESCE(facilities, ''), status, COALESCE(created_at, CURRENT_TIMESTAMP)"
 
 func NewRoomRepository(pool *pgxpool.Pool) RoomRepository {
 	return &roomPostgresRepository{pool: pool}

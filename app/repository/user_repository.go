@@ -21,7 +21,7 @@ type userPostgresRepository struct {
 	pool *pgxpool.Pool
 }
 
-const userColumns = "id, name, email, password_hash, phone, role, created_at"
+const userColumns = "id, name, email, password_hash, COALESCE(phone, ''), role, COALESCE(created_at, CURRENT_TIMESTAMP)"
 
 func NewUserRepository(pool *pgxpool.Pool) UserRepository {
 	return &userPostgresRepository{pool: pool}
