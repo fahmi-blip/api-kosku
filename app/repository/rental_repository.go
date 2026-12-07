@@ -47,9 +47,9 @@ func NewRentalRepository(pool *pgxpool.Pool) RentalRepository {
 
 const rentalJoinSelect = `
 	SELECT 
-		r.id, r.user_id, r.room_id, r.start_date, r.duration_months, r.status, r.created_at,
-		u.id, u.name, u.email, u.phone, u.role,
-		rm.id, rm.code, rm.name, rm.price_per_month, rm.facilities, rm.status, rm.created_at
+		r.id, r.user_id, r.room_id, r.start_date, r.duration_months, r.status, COALESCE(r.created_at, CURRENT_TIMESTAMP),
+		u.id, u.name, u.email, COALESCE(u.phone, ''), u.role,
+		rm.id, rm.code, rm.name, rm.price_per_month, COALESCE(rm.facilities, ''), rm.status, COALESCE(rm.created_at, CURRENT_TIMESTAMP)
 	FROM rentals r
 	JOIN users u ON u.id = r.user_id
 	JOIN rooms rm ON rm.id = r.room_id
@@ -231,7 +231,7 @@ func (r *rentalPostgresRepository) FindByUserID(ctx context.Context, userID uint
 
 func (r *rentalPostgresRepository) FindLogsByRentalID(ctx context.Context, rentalID uint) ([]model.RentalStatusLog, error) {
 	query := `
-		SELECT l.id, l.rental_id, l.actor_id, l.from_status, l.to_status, COALESCE(l.note, ''), l.created_at,
+		SELECT l.id, l.rental_id, l.actor_id, l.from_status, l.to_status, COALESCE(l.note, ''), COALESCE(l.created_at, CURRENT_TIMESTAMP),
 		       COALESCE(u.id, 0), COALESCE(u.name, ''), COALESCE(u.email, ''), COALESCE(u.phone, ''), COALESCE(u.role, '')
 		FROM rental_status_logs l
 		LEFT JOIN users u ON u.id = l.actor_id
