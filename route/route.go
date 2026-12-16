@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/swagger"
 )
 
 type Dependencies struct {
@@ -15,9 +16,14 @@ type Dependencies struct {
 	AuthService   service.AuthService
 	RoomService   service.RoomService
 	RentalService service.RentalService
+	EnableSwagger bool
 }
 
 func Register(app *fiber.App, deps Dependencies) {
+	if deps.EnableSwagger {
+		app.Get("/swagger/*", swagger.HandlerDefault)
+	}
+
 	api := app.Group("/api/v1")
 
 	api.Get("/health", func(c *fiber.Ctx) error {

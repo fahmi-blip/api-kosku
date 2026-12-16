@@ -46,6 +46,18 @@ func NewAuthService(
 	}
 }
 
+// Register godoc
+// @Summary      Registrasi pengguna baru
+// @Description  Mendaftarkan pengguna baru sebagai penghuni KosKu.
+// @Tags         Authentication
+// @Accept       json
+// @Produce      json
+// @Param        request body model.RegisterRequest true "Data registrasi pengguna"
+// @Success      201 {object} helper.WebResponse{data=model.UserResponse} "Registrasi berhasil"
+// @Failure      400 {object} helper.WebResponse "Format request atau data tidak valid"
+// @Failure      409 {object} helper.WebResponse "Email sudah terdaftar"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /auth/register [post]
 func (s *authService) Register(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -105,6 +117,18 @@ func (s *authService) Register(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusCreated, "Registrasi berhasil", resp)
 }
 
+// Login godoc
+// @Summary      Login pengguna
+// @Description  Melakukan autentikasi dan menghasilkan access token serta refresh token.
+// @Tags         Authentication
+// @Accept       json
+// @Produce      json
+// @Param        request body model.LoginRequest true "Email dan password pengguna"
+// @Success      200 {object} helper.WebResponse{data=model.AuthResponse} "Login berhasil"
+// @Failure      400 {object} helper.WebResponse "Format request tidak valid atau data kosong"
+// @Failure      401 {object} helper.WebResponse "Email atau password salah"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /auth/login [post]
 func (s *authService) Login(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -148,6 +172,18 @@ func (s *authService) Login(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Login berhasil", resp)
 }
 
+// Refresh godoc
+// @Summary      Memperbarui access token
+// @Description  Menggunakan refresh token untuk mendapatkan pasangan access token dan refresh token baru.
+// @Tags         Authentication
+// @Accept       json
+// @Produce      json
+// @Param        request body model.RefreshRequest true "Refresh token"
+// @Success      200 {object} helper.WebResponse{data=model.TokenPair} "Token berhasil diperbarui"
+// @Failure      400 {object} helper.WebResponse "Refresh token wajib diisi"
+// @Failure      401 {object} helper.WebResponse "Refresh token tidak valid atau kedaluwarsa"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /auth/refresh [post]
 func (s *authService) Refresh(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -244,6 +280,16 @@ func (s *authService) Refresh(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Token berhasil diperbarui", pair)
 }
 
+// Logout godoc
+// @Summary      Logout pengguna
+// @Description  Mengakhiri sesi pengguna dengan mencabut seluruh refresh token yang masih aktif.
+// @Tags         Authentication
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} helper.WebResponse "Logout berhasil"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /auth/logout [post]
 func (s *authService) Logout(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -260,6 +306,17 @@ func (s *authService) Logout(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Logout berhasil", nil)
 }
 
+// Me godoc
+// @Summary      Mendapatkan profil pengguna
+// @Description  Mengambil informasi profil pengguna yang sedang login berdasarkan access token.
+// @Tags         Authentication
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} helper.WebResponse{data=model.UserResponse} "Profil pengguna berhasil diambil"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      404 {object} helper.WebResponse "Pengguna tidak ditemukan"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /auth/me [get]
 func (s *authService) Me(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()

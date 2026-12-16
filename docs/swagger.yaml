@@ -1,0 +1,830 @@
+basePath: /api/v1
+definitions:
+  helper.WebResponse:
+    properties:
+      data: {}
+      message:
+        type: string
+      success:
+        type: boolean
+    type: object
+  model.AuthResponse:
+    properties:
+      token:
+        $ref: '#/definitions/model.TokenPair'
+      user:
+        $ref: '#/definitions/model.UserResponse'
+    type: object
+  model.LoginRequest:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    type: object
+  model.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    type: object
+  model.RegisterRequest:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+    type: object
+  model.RentalLogResponse:
+    properties:
+      actor_id:
+        type: integer
+      actor_name:
+        type: string
+      created_at:
+        type: string
+      from_status:
+        type: string
+      id:
+        type: integer
+      note:
+        type: string
+      rental_id:
+        type: integer
+      to_status:
+        type: string
+    type: object
+  model.RentalRequest:
+    properties:
+      duration_months:
+        type: integer
+      room_id:
+        type: integer
+      start_date:
+        type: string
+    type: object
+  model.RentalResponse:
+    properties:
+      created_at:
+        type: string
+      duration_months:
+        type: integer
+      id:
+        type: integer
+      room:
+        $ref: '#/definitions/model.RoomResponse'
+      room_id:
+        type: integer
+      start_date:
+        type: string
+      status:
+        type: string
+      user:
+        $ref: '#/definitions/model.UserResponse'
+      user_id:
+        type: integer
+    type: object
+  model.RoomRequest:
+    properties:
+      code:
+        type: string
+      facilities:
+        type: string
+      name:
+        type: string
+      price_per_month:
+        type: number
+      status:
+        type: string
+      version:
+        type: integer
+    type: object
+  model.RoomResponse:
+    properties:
+      code:
+        type: string
+      created_at:
+        type: string
+      facilities:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      price_per_month:
+        type: number
+      status:
+        type: string
+      version:
+        type: integer
+    type: object
+  model.TokenPair:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+    type: object
+  model.UserResponse:
+    properties:
+      email:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      phone:
+        type: string
+      role:
+        type: string
+    type: object
+info:
+  contact:
+    name: KosKu API Support
+  description: REST API untuk pengelolaan kos, autentikasi pengguna, kamar, dan penyewaan.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  termsOfService: http://swagger.io/terms/
+  title: KosKu API
+  version: "1.0"
+paths:
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Melakukan autentikasi dan menghasilkan access token serta refresh
+        token.
+      parameters:
+      - description: Email dan password pengguna
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login berhasil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.AuthResponse'
+              type: object
+        "400":
+          description: Format request tidak valid atau data kosong
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Email atau password salah
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      summary: Login pengguna
+      tags:
+      - Authentication
+  /auth/logout:
+    post:
+      description: Mengakhiri sesi pengguna dengan mencabut seluruh refresh token
+        yang masih aktif.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Logout berhasil
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Logout pengguna
+      tags:
+      - Authentication
+  /auth/me:
+    get:
+      description: Mengambil informasi profil pengguna yang sedang login berdasarkan
+        access token.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Profil pengguna berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.UserResponse'
+              type: object
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Pengguna tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mendapatkan profil pengguna
+      tags:
+      - Authentication
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Menggunakan refresh token untuk mendapatkan pasangan access token
+        dan refresh token baru.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Token berhasil diperbarui
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.TokenPair'
+              type: object
+        "400":
+          description: Refresh token wajib diisi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Refresh token tidak valid atau kedaluwarsa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      summary: Memperbarui access token
+      tags:
+      - Authentication
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Mendaftarkan pengguna baru sebagai penghuni KosKu.
+      parameters:
+      - description: Data registrasi pengguna
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RegisterRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Registrasi berhasil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.UserResponse'
+              type: object
+        "400":
+          description: Format request atau data tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Email sudah terdaftar
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      summary: Registrasi pengguna baru
+      tags:
+      - Authentication
+  /rentals:
+    get:
+      description: Mengambil daftar pengajuan sewa. Pemilik dapat melihat seluruh
+        pengajuan, sedangkan penghuni hanya dapat melihat pengajuan miliknya.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Data pengajuan sewa berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.RentalResponse'
+                  type: array
+              type: object
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "403":
+          description: Akses ditolak
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mendapatkan daftar pengajuan sewa
+      tags:
+      - Rentals
+    post:
+      consumes:
+      - application/json
+      description: Membuat pengajuan sewa kamar baru. Hanya pengguna dengan role penghuni
+        yang dapat mengajukan sewa.
+      parameters:
+      - description: Data pengajuan sewa
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RentalRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Pengajuan sewa berhasil dibuat
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.RentalResponse'
+              type: object
+        "400":
+          description: Data pengajuan tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "403":
+          description: Hanya penghuni yang dapat mengajukan sewa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Kamar tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Kamar tidak tersedia atau batas pengajuan tercapai
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mengajukan penyewaan kamar
+      tags:
+      - Rentals
+  /rentals/{id}/approve:
+    patch:
+      description: Menyetujui pengajuan sewa yang masih berstatus pending. Hanya pengguna
+        dengan role pemilik yang dapat menyetujui pengajuan.
+      parameters:
+      - description: ID pengajuan sewa
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Pengajuan sewa berhasil disetujui
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "400":
+          description: ID sewa tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "403":
+          description: Hanya pemilik yang dapat menyetujui pengajuan sewa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Pengajuan sewa tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Pengajuan sewa tidak lagi berstatus pending atau kamar tidak
+            tersedia
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Menyetujui pengajuan sewa
+      tags:
+      - Rentals
+  /rentals/{id}/cancel:
+    patch:
+      description: Membatalkan pengajuan sewa yang masih berstatus pending. Hanya
+        penghuni pemilik pengajuan yang dapat melakukan pembatalan.
+      parameters:
+      - description: ID pengajuan sewa
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Sewa berhasil dibatalkan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "400":
+          description: ID sewa tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "403":
+          description: Hanya penghuni yang dapat membatalkan sewa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Pengajuan sewa tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Pengajuan sewa tidak dapat dibatalkan karena statusnya bukan
+            pending
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Membatalkan pengajuan sewa
+      tags:
+      - Rentals
+  /rentals/{id}/logs:
+    get:
+      description: Mengambil riwayat perubahan status pengajuan sewa berdasarkan ID.
+        Penghuni hanya dapat melihat riwayat pengajuan miliknya, sedangkan pemilik
+        dapat melihat seluruh riwayat.
+      parameters:
+      - description: ID pengajuan sewa
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Riwayat penyewaan berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.RentalLogResponse'
+                  type: array
+              type: object
+        "400":
+          description: ID sewa tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Pengajuan sewa tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mendapatkan riwayat status penyewaan
+      tags:
+      - Rentals
+  /rentals/{id}/reject:
+    patch:
+      description: Menolak pengajuan sewa yang masih berstatus pending. Hanya pengguna
+        dengan role pemilik yang dapat menolak pengajuan.
+      parameters:
+      - description: ID pengajuan sewa
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Pengajuan sewa berhasil ditolak
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "400":
+          description: ID sewa tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "401":
+          description: Pengguna tidak terautentikasi
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "403":
+          description: Hanya pemilik yang dapat menolak pengajuan sewa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Pengajuan sewa tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Pengajuan sewa tidak lagi berstatus pending
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Menolak pengajuan sewa
+      tags:
+      - Rentals
+  /rooms:
+    get:
+      description: Mengambil daftar seluruh kamar yang terdaftar di KosKu.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Data kamar berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.RoomResponse'
+                  type: array
+              type: object
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mendapatkan semua data kamar
+      tags:
+      - Rooms
+    post:
+      consumes:
+      - application/json
+      description: Menambahkan kamar baru ke dalam sistem KosKu.
+      parameters:
+      - description: Data kamar baru
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RoomRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Kamar berhasil dibuat
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.RoomResponse'
+              type: object
+        "400":
+          description: Data kamar tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Kode kamar sudah digunakan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Membuat data kamar baru
+      tags:
+      - Rooms
+  /rooms/{id}:
+    delete:
+      description: Menghapus kamar berdasarkan ID selama kamar tidak sedang ditempati
+        dan tidak memiliki riwayat penyewaan.
+      parameters:
+      - description: ID kamar
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Kamar berhasil dihapus
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "400":
+          description: ID kamar tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Kamar tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Kamar sedang ditempati atau memiliki riwayat sewa
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Menghapus data kamar
+      tags:
+      - Rooms
+    get:
+      description: Mengambil detail kamar berdasarkan ID kamar.
+      parameters:
+      - description: ID kamar
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Detail kamar berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.RoomResponse'
+              type: object
+        "400":
+          description: ID kamar tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Kamar tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Mendapatkan detail kamar
+      tags:
+      - Rooms
+    put:
+      consumes:
+      - application/json
+      description: Mengubah informasi kamar berdasarkan ID dengan mekanisme optimistic
+        locking menggunakan version.
+      parameters:
+      - description: ID kamar
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Data kamar yang diperbarui
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RoomRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Kamar berhasil diperbarui
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.RoomResponse'
+              type: object
+        "400":
+          description: ID atau data kamar tidak valid
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "404":
+          description: Kamar tidak ditemukan
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "409":
+          description: Kode kamar sudah digunakan atau version conflict
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      security:
+      - BearerAuth: []
+      summary: Memperbarui data kamar
+      tags:
+      - Rooms
+  /rooms/available:
+    get:
+      description: Mengambil daftar kamar dengan status available yang dapat disewa.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Data kamar tersedia berhasil diambil
+          schema:
+            allOf:
+            - $ref: '#/definitions/helper.WebResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.RoomResponse'
+                  type: array
+              type: object
+        "500":
+          description: Kesalahan server
+          schema:
+            $ref: '#/definitions/helper.WebResponse'
+      summary: Mendapatkan daftar kamar tersedia
+      tags:
+      - Rooms
+securityDefinitions:
+  BearerAuth:
+    description: 'Masukkan token dengan format: Bearer <access_token>'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
