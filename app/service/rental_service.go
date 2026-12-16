@@ -68,6 +68,22 @@ func getRole(c *fiber.Ctx) string {
 	return ""
 }
 
+// Apply godoc
+// @Summary      Mengajukan penyewaan kamar
+// @Description  Membuat pengajuan sewa kamar baru. Hanya pengguna dengan role penghuni yang dapat mengajukan sewa.
+// @Tags         Rentals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body model.RentalRequest true "Data pengajuan sewa"
+// @Success      201 {object} helper.WebResponse{data=model.RentalResponse} "Pengajuan sewa berhasil dibuat"
+// @Failure      400 {object} helper.WebResponse "Data pengajuan tidak valid"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      403 {object} helper.WebResponse "Hanya penghuni yang dapat mengajukan sewa"
+// @Failure      404 {object} helper.WebResponse "Kamar tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Kamar tidak tersedia atau batas pengajuan tercapai"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals [post]
 func (s *rentalService) Apply(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -182,6 +198,17 @@ func (s *rentalService) Apply(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusCreated, "Pengajuan sewa berhasil dibuat", resp)
 }
 
+// GetAll godoc
+// @Summary      Mendapatkan daftar pengajuan sewa
+// @Description  Mengambil daftar pengajuan sewa. Pemilik dapat melihat seluruh pengajuan, sedangkan penghuni hanya dapat melihat pengajuan miliknya.
+// @Tags         Rentals
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} helper.WebResponse{data=[]model.RentalResponse} "Data pengajuan sewa berhasil diambil"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      403 {object} helper.WebResponse "Akses ditolak"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals [get]
 func (s *rentalService) GetAll(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -234,6 +261,19 @@ func (s *rentalService) GetAll(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil data sewa", resp)
 }
 
+// GetLogs godoc
+// @Summary      Mendapatkan riwayat status penyewaan
+// @Description  Mengambil riwayat perubahan status pengajuan sewa berdasarkan ID. Penghuni hanya dapat melihat riwayat pengajuan miliknya, sedangkan pemilik dapat melihat seluruh riwayat.
+// @Tags         Rentals
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID pengajuan sewa"
+// @Success      200 {object} helper.WebResponse{data=[]model.RentalLogResponse} "Riwayat penyewaan berhasil diambil"
+// @Failure      400 {object} helper.WebResponse "ID sewa tidak valid"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      404 {object} helper.WebResponse "Pengajuan sewa tidak ditemukan"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals/{id}/logs [get]
 func (s *rentalService) GetLogs(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -275,6 +315,21 @@ func (s *rentalService) GetLogs(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil log sewa", resp)
 }
 
+// Approve godoc
+// @Summary      Menyetujui pengajuan sewa
+// @Description  Menyetujui pengajuan sewa yang masih berstatus pending. Hanya pengguna dengan role pemilik yang dapat menyetujui pengajuan.
+// @Tags         Rentals
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID pengajuan sewa"
+// @Success      200 {object} helper.WebResponse "Pengajuan sewa berhasil disetujui"
+// @Failure      400 {object} helper.WebResponse "ID sewa tidak valid"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      403 {object} helper.WebResponse "Hanya pemilik yang dapat menyetujui pengajuan sewa"
+// @Failure      404 {object} helper.WebResponse "Pengajuan sewa tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Pengajuan sewa tidak lagi berstatus pending atau kamar tidak tersedia"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals/{id}/approve [patch]
 func (s *rentalService) Approve(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -325,6 +380,21 @@ func (s *rentalService) Approve(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Pengajuan sewa berhasil disetujui", nil)
 }
 
+// Reject godoc
+// @Summary      Menolak pengajuan sewa
+// @Description  Menolak pengajuan sewa yang masih berstatus pending. Hanya pengguna dengan role pemilik yang dapat menolak pengajuan.
+// @Tags         Rentals
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID pengajuan sewa"
+// @Success      200 {object} helper.WebResponse "Pengajuan sewa berhasil ditolak"
+// @Failure      400 {object} helper.WebResponse "ID sewa tidak valid"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      403 {object} helper.WebResponse "Hanya pemilik yang dapat menolak pengajuan sewa"
+// @Failure      404 {object} helper.WebResponse "Pengajuan sewa tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Pengajuan sewa tidak lagi berstatus pending"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals/{id}/reject [patch]
 func (s *rentalService) Reject(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -369,6 +439,21 @@ func (s *rentalService) Reject(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Pengajuan sewa berhasil ditolak", nil)
 }
 
+// Cancel godoc
+// @Summary      Membatalkan pengajuan sewa
+// @Description  Membatalkan pengajuan sewa yang masih berstatus pending. Hanya penghuni pemilik pengajuan yang dapat melakukan pembatalan.
+// @Tags         Rentals
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID pengajuan sewa"
+// @Success      200 {object} helper.WebResponse "Sewa berhasil dibatalkan"
+// @Failure      400 {object} helper.WebResponse "ID sewa tidak valid"
+// @Failure      401 {object} helper.WebResponse "Pengguna tidak terautentikasi"
+// @Failure      403 {object} helper.WebResponse "Hanya penghuni yang dapat membatalkan sewa"
+// @Failure      404 {object} helper.WebResponse "Pengajuan sewa tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Pengajuan sewa tidak dapat dibatalkan karena statusnya bukan pending"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rentals/{id}/cancel [patch]
 func (s *rentalService) Cancel(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()

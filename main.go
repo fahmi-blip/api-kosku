@@ -1,3 +1,20 @@
+// @title           KosKu API
+// @version         1.0
+// @description     REST API untuk pengelolaan kos, autentikasi pengguna, kamar, dan penyewaan.
+// @termsOfService  http://swagger.io/terms/
+
+// @contact.name    KosKu API Support
+
+// @license.name    MIT
+// @license.url     https://opensource.org/licenses/MIT
+
+// @BasePath        /api/v1
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Masukkan token dengan format: Bearer <access_token>
+
 package main
 
 import (
@@ -8,6 +25,8 @@ import (
 	"syscall"
 	"time"
 
+	_ "kosku-api/docs"
+	
 	"kosku-api/app/repository"
 	"kosku-api/app/service"
 	"kosku-api/config"
@@ -67,6 +86,7 @@ func main() {
 		AuthService:   authService,
 		RoomService:   roomService,
 		RentalService: rentalService,
+		EnableSwagger: config.GetEnv("SWAGGER_ENABLED", "false") == "true",
 	}
 
 	app := config.NewApp(logger, deps)

@@ -40,6 +40,15 @@ func toRoomResponse(r model.Room) model.RoomResponse {
 	}
 }
 
+// GetAll godoc
+// @Summary      Mendapatkan semua data kamar
+// @Description  Mengambil daftar seluruh kamar yang terdaftar di KosKu.
+// @Tags         Rooms
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} helper.WebResponse{data=[]model.RoomResponse} "Data kamar berhasil diambil"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms [get]
 func (s *roomService) GetAll(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -57,6 +66,18 @@ func (s *roomService) GetAll(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil data kamar", resp)
 }
 
+// GetByID godoc
+// @Summary      Mendapatkan detail kamar
+// @Description  Mengambil detail kamar berdasarkan ID kamar.
+// @Tags         Rooms
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID kamar"
+// @Success      200 {object} helper.WebResponse{data=model.RoomResponse} "Detail kamar berhasil diambil"
+// @Failure      400 {object} helper.WebResponse "ID kamar tidak valid"
+// @Failure      404 {object} helper.WebResponse "Kamar tidak ditemukan"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms/{id} [get]
 func (s *roomService) GetByID(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -74,6 +95,14 @@ func (s *roomService) GetByID(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil detail kamar", toRoomResponse(*room))
 }
 
+// GetAvailable godoc
+// @Summary      Mendapatkan daftar kamar tersedia
+// @Description  Mengambil daftar kamar dengan status available yang dapat disewa.
+// @Tags         Rooms
+// @Produce      json
+// @Success      200 {object} helper.WebResponse{data=[]model.RoomResponse} "Data kamar tersedia berhasil diambil"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms/available [get]
 func (s *roomService) GetAvailable(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -91,6 +120,19 @@ func (s *roomService) GetAvailable(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil data kamar tersedia", resp)
 }
 
+// Create godoc
+// @Summary      Membuat data kamar baru
+// @Description  Menambahkan kamar baru ke dalam sistem KosKu.
+// @Tags         Rooms
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body model.RoomRequest true "Data kamar baru"
+// @Success      201 {object} helper.WebResponse{data=model.RoomResponse} "Kamar berhasil dibuat"
+// @Failure      400 {object} helper.WebResponse "Data kamar tidak valid"
+// @Failure      409 {object} helper.WebResponse "Kode kamar sudah digunakan"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms [post]
 func (s *roomService) Create(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -135,6 +177,22 @@ func (s *roomService) Create(c *fiber.Ctx) error {
 
 // Update mengubah data kamar dengan optimistic locking (kolom version).
 // Satu pernyataan UPDATE saja, sehingga tidak perlu WithTx.
+
+// Update godoc
+// @Summary      Memperbarui data kamar
+// @Description  Mengubah informasi kamar berdasarkan ID dengan mekanisme optimistic locking menggunakan version.
+// @Tags         Rooms
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID kamar"
+// @Param        request body model.RoomRequest true "Data kamar yang diperbarui"
+// @Success      200 {object} helper.WebResponse{data=model.RoomResponse} "Kamar berhasil diperbarui"
+// @Failure      400 {object} helper.WebResponse "ID atau data kamar tidak valid"
+// @Failure      404 {object} helper.WebResponse "Kamar tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Kode kamar sudah digunakan atau version conflict"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms/{id} [put]
 func (s *roomService) Update(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
@@ -191,6 +249,19 @@ func (s *roomService) Update(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "Kamar berhasil diperbarui", toRoomResponse(room))
 }
 
+// Delete godoc
+// @Summary      Menghapus data kamar
+// @Description  Menghapus kamar berdasarkan ID selama kamar tidak sedang ditempati dan tidak memiliki riwayat penyewaan.
+// @Tags         Rooms
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path int true "ID kamar"
+// @Success      200 {object} helper.WebResponse "Kamar berhasil dihapus"
+// @Failure      400 {object} helper.WebResponse "ID kamar tidak valid"
+// @Failure      404 {object} helper.WebResponse "Kamar tidak ditemukan"
+// @Failure      409 {object} helper.WebResponse "Kamar sedang ditempati atau memiliki riwayat sewa"
+// @Failure      500 {object} helper.WebResponse "Kesalahan server"
+// @Router       /rooms/{id} [delete]
 func (s *roomService) Delete(c *fiber.Ctx) error {
 	ctx, cancel := helper.ReqCtx(c)
 	defer cancel()
