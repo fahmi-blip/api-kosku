@@ -72,3 +72,8 @@ func TooManyRequests(message string) *AppError {
 func Internal(cause error) *AppError {
 	return &AppError{Status: fiber.StatusInternalServerError, Code: CodeInternal, Message: "terjadi kesalahan pada server", cause: cause}
 }
+
+// NewError membuat AppError dengan status, kode bisnis spesifik, dan pesan.
+func NewError(status int, code, message string) *AppError {
+	return &AppError{Status: status, Code: code, Message: message}
+}
