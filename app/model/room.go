@@ -15,6 +15,7 @@ type Room struct {
 	PricePerMonth float64   `json:"price_per_month"`
 	Facilities    string    `json:"facilities"`
 	Status        string    `json:"status"`
+	Version       int       `json:"version"`
 	CreatedAt     time.Time `json:"created_at"`
 	Rentals       []Rental  `json:"rentals,omitempty"`
 }
@@ -25,6 +26,7 @@ type RoomRequest struct {
 	PricePerMonth float64 `json:"price_per_month"`
 	Facilities    string  `json:"facilities"`
 	Status        string  `json:"status"`
+	Version       int     `json:"version"`
 }
 
 type RoomResponse struct {
@@ -34,5 +36,6 @@ type RoomResponse struct {
 	PricePerMonth float64   `json:"price_per_month"`
 	Facilities    string    `json:"facilities"`
 	Status        string    `json:"status"`
+	Version       int       `json:"version"`
 	CreatedAt     time.Time `json:"created_at"`
 }
