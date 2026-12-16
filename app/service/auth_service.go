@@ -25,6 +25,7 @@ type AuthService interface {
 type authService struct {
 	userRepo   repository.UserRepository
 	tokenRepo  repository.TokenRepository
+	tx         *repository.TxManager
 	jwtManager *helper.JWTManager
 	refreshTTL time.Duration
 }
@@ -32,19 +33,22 @@ type authService struct {
 func NewAuthService(
 	userRepo repository.UserRepository,
 	tokenRepo repository.TokenRepository,
+	tx *repository.TxManager,
 	jwtManager *helper.JWTManager,
 	refreshTTL time.Duration,
 ) AuthService {
 	return &authService{
 		userRepo:   userRepo,
 		tokenRepo:  tokenRepo,
+		tx:         tx,
 		jwtManager: jwtManager,
 		refreshTTL: refreshTTL,
 	}
 }
 
 func (s *authService) Register(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
 	var req model.RegisterRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -75,7 +79,7 @@ func (s *authService) Register(c *fiber.Ctx) error {
 
 	hash, err := helper.HashPassword(req.Password)
 	if err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal memproses password")
+		return helper.Internal(err)
 	}
 
 	user := model.User{
@@ -87,7 +91,7 @@ func (s *authService) Register(c *fiber.Ctx) error {
 	}
 
 	if err := s.userRepo.Create(ctx, &user); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal mendaftarkan pengguna")
+		return helper.Internal(err)
 	}
 
 	resp := model.UserResponse{
@@ -102,7 +106,8 @@ func (s *authService) Register(c *fiber.Ctx) error {
 }
 
 func (s *authService) Login(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
 	var req model.LoginRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -144,7 +149,8 @@ func (s *authService) Login(c *fiber.Ctx) error {
 }
 
 func (s *authService) Refresh(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
 	var req model.RefreshRequest
 	if err := c.BodyParser(&req); err != nil || strings.TrimSpace(req.RefreshToken) == "" {
@@ -153,51 +159,94 @@ func (s *authService) Refresh(c *fiber.Ctx) error {
 
 	hash := helper.SHA256Hex(strings.TrimSpace(req.RefreshToken))
 
-	stored, err := s.tokenRepo.FindByHash(ctx, hash)
+	pre, err := s.tokenRepo.FindByHash(ctx, hash)
 	if err != nil {
 		return helper.Internal(err)
 	}
-	if stored == nil {
+	if pre == nil {
 		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
 	}
 
-	if stored.RevokedAt != nil {
-		if err := s.tokenRepo.RevokeAllByUser(ctx, stored.UserID); err != nil {
+	var pair *model.TokenPair
+	var reusedUserID uint
+
+	err = s.tx.WithTx(ctx, func(tx repository.DBTX) error {
+		txUsers := s.userRepo.WithTx(tx)
+		txTokens := s.tokenRepo.WithTx(tx)
+
+		if err := txUsers.LockByID(ctx, pre.UserID); err != nil {
+			return err
+		}
+
+		stored, err := txTokens.FindByHashForUpdate(ctx, hash)
+		if err != nil {
+			return err
+		}
+		if stored == nil {
+			return repository.ErrRefreshTokenNotFound
+		}
+
+		if stored.RevokedAt != nil {
+			reusedUserID = stored.UserID
+			return repository.ErrRefreshTokenReused
+		}
+
+		if !stored.ExpiresAt.After(time.Now()) {
+			return repository.ErrRefreshTokenExpired
+		}
+
+		user, err := txUsers.FindByID(ctx, stored.UserID)
+		if err != nil {
+			return err
+		}
+		if user == nil {
+			return repository.ErrUserNotFound
+		}
+
+		revoked, err := txTokens.RevokeByID(ctx, stored.ID)
+		if err != nil {
+			return err
+		}
+		if !revoked {
+			reusedUserID = stored.UserID
+			return repository.ErrRefreshTokenReused
+		}
+
+		nextPair, replacement, err := s.buildTokenPair(user)
+		if err != nil {
+			return err
+		}
+		if err := txTokens.Create(ctx, replacement); err != nil {
+			return err
+		}
+
+		pair = nextPair
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, repository.ErrRefreshTokenReused) && reusedUserID != 0 {
+			if revokeErr := s.tokenRepo.RevokeAllByUser(ctx, reusedUserID); revokeErr != nil {
+				return helper.Internal(revokeErr)
+			}
+		}
+		switch {
+		case errors.Is(err, repository.ErrRefreshTokenReused),
+			errors.Is(err, repository.ErrRefreshTokenExpired),
+			errors.Is(err, repository.ErrRefreshTokenNotFound):
+			return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
+		case errors.Is(err, repository.ErrUserNotFound):
+			return helper.Error(c, fiber.StatusUnauthorized, "Pengguna tidak ditemukan")
+		default:
 			return helper.Internal(err)
 		}
-		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
-	}
-
-	if stored.ExpiresAt.Before(time.Now()) {
-		return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
-	}
-
-	user, err := s.userRepo.FindByID(ctx, stored.UserID)
-	if err != nil {
-		return helper.Internal(err)
-	}
-	if user == nil {
-		return helper.Error(c, fiber.StatusUnauthorized, "Pengguna tidak ditemukan")
-	}
-
-	pair, refreshToken, err := s.buildTokenPair(user)
-	if err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal membuat token baru")
-	}
-	if err := s.tokenRepo.Rotate(ctx, hash, refreshToken); err != nil {
-		if errors.Is(err, repository.ErrRefreshTokenReused) ||
-			errors.Is(err, repository.ErrRefreshTokenExpired) ||
-			errors.Is(err, repository.ErrRefreshTokenNotFound) {
-			return helper.Error(c, fiber.StatusUnauthorized, "Refresh token tidak valid")
-		}
-		return helper.Internal(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Token berhasil diperbarui", pair)
 }
 
 func (s *authService) Logout(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
 	authUser, ok := helper.CurrentUser(c)
 	if !ok || authUser.UserID == 0 {
@@ -205,14 +254,15 @@ func (s *authService) Logout(c *fiber.Ctx) error {
 	}
 
 	if err := s.tokenRepo.RevokeAllByUser(ctx, authUser.UserID); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal mengakhiri sesi pengguna")
+		return helper.Internal(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Logout berhasil", nil)
 }
 
 func (s *authService) Me(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
 	authUser, ok := helper.CurrentUser(c)
 	if !ok {
@@ -220,7 +270,10 @@ func (s *authService) Me(c *fiber.Ctx) error {
 	}
 
 	user, err := s.userRepo.FindByID(ctx, authUser.UserID)
-	if err != nil || user == nil {
+	if err != nil {
+		return helper.Internal(err)
+	}
+	if user == nil {
 		return helper.Error(c, fiber.StatusNotFound, "Data pengguna tidak ditemukan")
 	}
 
