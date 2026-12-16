@@ -1,7 +1,7 @@
 package service
 
 import (
-	"strconv"
+	"errors"
 
 	"kosku-api/app/model"
 	"kosku-api/app/repository"
@@ -27,100 +27,87 @@ func NewRoomService(roomRepo repository.RoomRepository) RoomService {
 	return &roomService{roomRepo: roomRepo}
 }
 
+func toRoomResponse(r model.Room) model.RoomResponse {
+	return model.RoomResponse{
+		ID:            r.ID,
+		Code:          r.Code,
+		Name:          r.Name,
+		PricePerMonth: r.PricePerMonth,
+		Facilities:    r.Facilities,
+		Status:        r.Status,
+		Version:       r.Version,
+		CreatedAt:     r.CreatedAt,
+	}
+}
+
 func (s *roomService) GetAll(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
+
 	rooms, err := s.roomRepo.FindAll(ctx)
 	if err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal mengambil data kamar")
+		return helper.Internal(err)
 	}
 
-	var resp []model.RoomResponse
+	resp := make([]model.RoomResponse, 0, len(rooms))
 	for _, r := range rooms {
-		resp = append(resp, model.RoomResponse{
-			ID:            r.ID,
-			Code:          r.Code,
-			Name:          r.Name,
-			PricePerMonth: r.PricePerMonth,
-			Facilities:    r.Facilities,
-			Status:        r.Status,
-			CreatedAt:     r.CreatedAt,
-		})
+		resp = append(resp, toRoomResponse(r))
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil data kamar", resp)
 }
 
 func (s *roomService) GetByID(c *fiber.Ctx) error {
-	ctx := c.UserContext()
-	idParam := c.Params("id")
-	id, err := strconv.ParseUint(idParam, 10, 32)
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
+
+	id, valid := helper.ParamID(c)
+	if !valid {
+		return helper.BadRequest("ID kamar tidak valid")
+	}
+
+	room, err := s.roomRepo.FindByID(ctx, id)
 	if err != nil {
-		return helper.Error(c, fiber.StatusBadRequest, "ID kamar tidak valid")
+		return translateRoomError(err)
 	}
 
-	room, err := s.roomRepo.FindByID(ctx, uint(id))
-	if err != nil || room == nil {
-		return helper.Error(c, fiber.StatusNotFound, "Kamar tidak ditemukan")
-	}
-
-	resp := model.RoomResponse{
-		ID:            room.ID,
-		Code:          room.Code,
-		Name:          room.Name,
-		PricePerMonth: room.PricePerMonth,
-		Facilities:    room.Facilities,
-		Status:        room.Status,
-		CreatedAt:     room.CreatedAt,
-	}
-
-	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil detail kamar", resp)
+	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil detail kamar", toRoomResponse(*room))
 }
 
 func (s *roomService) GetAvailable(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
+
 	rooms, err := s.roomRepo.FindAvailable(ctx)
 	if err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal mengambil data kamar yang tersedia")
+		return helper.Internal(err)
 	}
 
-	var resp []model.RoomResponse
+	resp := make([]model.RoomResponse, 0, len(rooms))
 	for _, r := range rooms {
-		resp = append(resp, model.RoomResponse{
-			ID:            r.ID,
-			Code:          r.Code,
-			Name:          r.Name,
-			PricePerMonth: r.PricePerMonth,
-			Facilities:    r.Facilities,
-			Status:        r.Status,
-			CreatedAt:     r.CreatedAt,
-		})
+		resp = append(resp, toRoomResponse(r))
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Berhasil mengambil data kamar tersedia", resp)
 }
 
 func (s *roomService) Create(c *fiber.Ctx) error {
-	ctx := c.UserContext()
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
+
 	var req model.RoomRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.Error(c, fiber.StatusBadRequest, "Format request tidak valid")
+		return helper.BadRequest("Format request tidak valid")
 	}
 
 	if req.Code == "" {
-		return helper.Error(c, fiber.StatusBadRequest, "Kode kamar wajib diisi")
+		return helper.BadRequest("Kode kamar wajib diisi")
 	}
-
 	if req.Name == "" {
-		return helper.Error(c, fiber.StatusBadRequest, "Nama kamar wajib diisi")
+		return helper.BadRequest("Nama kamar wajib diisi")
 	}
-
 	if req.PricePerMonth <= 0 {
-		return helper.Error(c, fiber.StatusBadRequest, "Harga sewa per bulan harus lebih dari 0")
-	}
-
-	existing, _ := s.roomRepo.FindByCode(ctx, req.Code)
-	if existing != nil {
-		return helper.Error(c, fiber.StatusConflict, "Kode kamar sudah digunakan")
+		return helper.BadRequest("Harga sewa per bulan harus lebih dari 0")
 	}
 
 	status := req.Status
@@ -128,7 +115,7 @@ func (s *roomService) Create(c *fiber.Ctx) error {
 		status = model.RoomAvailable
 	}
 	if status != model.RoomAvailable && status != model.RoomOccupied && status != model.RoomMaintenance {
-		return helper.Error(c, fiber.StatusBadRequest, "Status kamar tidak valid")
+		return helper.BadRequest("Status kamar tidak valid")
 	}
 
 	room := model.Room{
@@ -140,110 +127,99 @@ func (s *roomService) Create(c *fiber.Ctx) error {
 	}
 
 	if err := s.roomRepo.Create(ctx, &room); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal membuat kamar baru")
+		return translateRoomError(err)
 	}
 
-	resp := model.RoomResponse{
-		ID:            room.ID,
-		Code:          room.Code,
-		Name:          room.Name,
-		PricePerMonth: room.PricePerMonth,
-		Facilities:    room.Facilities,
-		Status:        room.Status,
-		CreatedAt:     room.CreatedAt,
-	}
-
-	return helper.Success(c, fiber.StatusCreated, "Kamar berhasil dibuat", resp)
+	return helper.Success(c, fiber.StatusCreated, "Kamar berhasil dibuat", toRoomResponse(room))
 }
 
+// Update mengubah data kamar dengan optimistic locking (kolom version).
+// Satu pernyataan UPDATE saja, sehingga tidak perlu WithTx.
 func (s *roomService) Update(c *fiber.Ctx) error {
-	ctx := c.UserContext()
-	idParam := c.Params("id")
-	id, err := strconv.ParseUint(idParam, 10, 32)
-	if err != nil {
-		return helper.Error(c, fiber.StatusBadRequest, "ID kamar tidak valid")
-	}
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
 
-	room, err := s.roomRepo.FindByID(ctx, uint(id))
-	if err != nil || room == nil {
-		return helper.Error(c, fiber.StatusNotFound, "Kamar tidak ditemukan")
+	id, valid := helper.ParamID(c)
+	if !valid {
+		return helper.BadRequest("ID kamar tidak valid")
 	}
 
 	var req model.RoomRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.Error(c, fiber.StatusBadRequest, "Format request tidak valid")
+		return helper.BadRequest("Format request tidak valid")
 	}
 
 	if req.Code == "" {
-		return helper.Error(c, fiber.StatusBadRequest, "Kode kamar tidak boleh kosong")
+		return helper.BadRequest("Kode kamar tidak boleh kosong")
 	}
-
 	if req.Name == "" {
-		return helper.Error(c, fiber.StatusBadRequest, "Nama kamar tidak boleh kosong")
+		return helper.BadRequest("Nama kamar tidak boleh kosong")
 	}
-
 	if req.PricePerMonth <= 0 {
-		return helper.Error(c, fiber.StatusBadRequest, "Harga sewa per bulan harus lebih dari 0")
+		return helper.BadRequest("Harga sewa per bulan harus lebih dari 0")
 	}
-
-	if req.Code != room.Code {
-		existing, _ := s.roomRepo.FindByCode(ctx, req.Code)
-		if existing != nil && existing.ID != room.ID {
-			return helper.Error(c, fiber.StatusConflict, "Kode kamar sudah digunakan")
-		}
+	if req.Version < 1 {
+		return helper.BadRequest("Version kamar wajib diisi (minimal 1)")
+	}
+	if req.Status != "" && req.Status != model.RoomAvailable && req.Status != model.RoomOccupied && req.Status != model.RoomMaintenance {
+		return helper.BadRequest("Status kamar tidak valid")
 	}
 
 	status := req.Status
 	if status == "" {
-		status = room.Status
-	}
-	if status != model.RoomAvailable && status != model.RoomOccupied && status != model.RoomMaintenance {
-		return helper.Error(c, fiber.StatusBadRequest, "Status kamar tidak valid")
-	}
-
-	room.Code = req.Code
-	room.Name = req.Name
-	room.PricePerMonth = req.PricePerMonth
-	room.Facilities = req.Facilities
-	room.Status = status
-
-	if err := s.roomRepo.Update(ctx, room); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal memperbarui kamar")
+		current, err := s.roomRepo.FindByID(ctx, id)
+		if err != nil {
+			return translateRoomError(err)
+		}
+		status = current.Status
 	}
 
-	resp := model.RoomResponse{
-		ID:            room.ID,
-		Code:          room.Code,
-		Name:          room.Name,
-		PricePerMonth: room.PricePerMonth,
-		Facilities:    room.Facilities,
-		Status:        room.Status,
-		CreatedAt:     room.CreatedAt,
+	room := model.Room{
+		ID:            id,
+		Code:          req.Code,
+		Name:          req.Name,
+		PricePerMonth: req.PricePerMonth,
+		Facilities:    req.Facilities,
+		Status:        status,
+		Version:       req.Version,
 	}
 
-	return helper.Success(c, fiber.StatusOK, "Kamar berhasil diperbarui", resp)
+	if err := s.roomRepo.Update(ctx, &room); err != nil {
+		return translateRoomError(err)
+	}
+
+	return helper.Success(c, fiber.StatusOK, "Kamar berhasil diperbarui", toRoomResponse(room))
 }
 
 func (s *roomService) Delete(c *fiber.Ctx) error {
-	ctx := c.UserContext()
-	idParam := c.Params("id")
-	id, err := strconv.ParseUint(idParam, 10, 32)
-	if err != nil {
-		return helper.Error(c, fiber.StatusBadRequest, "ID kamar tidak valid")
+	ctx, cancel := helper.ReqCtx(c)
+	defer cancel()
+
+	id, valid := helper.ParamID(c)
+	if !valid {
+		return helper.BadRequest("ID kamar tidak valid")
 	}
 
-	room, err := s.roomRepo.FindByID(ctx, uint(id))
-	if err != nil || room == nil {
-		return helper.Error(c, fiber.StatusNotFound, "Kamar tidak ditemukan")
-	}
-
-	if room.Status == model.RoomOccupied {
-		return helper.Error(c, fiber.StatusBadRequest, "Kamar berstatus occupied tidak boleh dihapus")
-	}
-
-	if err := s.roomRepo.Delete(ctx, uint(id)); err != nil {
-		return helper.Error(c, fiber.StatusInternalServerError, "Gagal menghapus kamar")
+	if err := s.roomRepo.DeleteIfNotOccupied(ctx, id); err != nil {
+		return translateRoomError(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "Kamar berhasil dihapus", nil)
+}
+
+func translateRoomError(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrRoomNotFound):
+		return helper.NotFound("Kamar tidak ditemukan")
+	case errors.Is(err, repository.ErrRoomCodeExists):
+		return helper.NewError(fiber.StatusConflict, "ROOM_CODE_EXISTS", "Kode kamar sudah digunakan")
+	case errors.Is(err, repository.ErrRoomVersionConflict):
+		return helper.NewError(fiber.StatusConflict, "VERSION_CONFLICT", "Data kamar sudah diubah pihak lain, muat ulang lalu coba lagi")
+	case errors.Is(err, repository.ErrRoomOccupied):
+		return helper.NewError(fiber.StatusConflict, "ROOM_OCCUPIED", "Kamar berstatus occupied tidak boleh dihapus")
+	case errors.Is(err, repository.ErrRoomHasRentals):
+		return helper.NewError(fiber.StatusConflict, "ROOM_HAS_RENTALS", "Kamar memiliki riwayat sewa sehingga tidak dapat dihapus")
+	default:
+		return helper.Internal(err)
+	}
 }

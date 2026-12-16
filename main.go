@@ -55,10 +55,11 @@ func main() {
 	tokenRepo := repository.NewTokenRepository(pool)
 	roomRepo := repository.NewRoomRepository(pool)
 	rentalRepo := repository.NewRentalRepository(pool)
+	txManager := repository.NewTxManager(pool)
 
-	authService := service.NewAuthService(userRepo, tokenRepo, jwtManager, refreshTTL)
+	authService := service.NewAuthService(userRepo, tokenRepo, txManager, jwtManager, refreshTTL)
 	roomService := service.NewRoomService(roomRepo)
-	rentalService := service.NewRentalService(rentalRepo, roomRepo)
+	rentalService := service.NewRentalService(rentalRepo, roomRepo, userRepo, txManager)
 
 	deps := route.Dependencies{
 		JWT:           jwtManager,
